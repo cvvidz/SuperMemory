@@ -1,6 +1,4 @@
-# Saathi + Supermemory (Prototype)
 
-## Quick start (local hackathon dev)
 
 1. Copy `.env.example` to `.env` and fill secrets (OpenAI, Supermemory, Twilio).
 2. Create virtualenv and install deps:
