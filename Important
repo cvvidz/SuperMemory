@@ -1,0 +1,45 @@
+from fastapi import FastAPI, Request
+from .nlu import parse_intent
+from .supermemory_client import add_memory, search_memory, delete_user_memories
+from .db import init_db, log_interaction
+from .twilio_utils import twiml_response
+
+app = FastAPI()
+
+@app.on_event("startup")
+async def startup():
+    await init_db()
+
+@app.post("/webhook/twilio")
+async def twilio_webhook(request: Request):
+    form = await request.form()
+    user = form.get("From")
+    text = form.get("Body")
+    parsed = await parse_intent(text)
+    intent = parsed.get("intent")
+    await log_interaction(user, "in", text, intent)
+    if intent == "add_memory":
+        metadata = parsed.get("entities", {})
+        resp = await add_memory(user, text, metadata)
+        doc_id = resp.get("id")
+        await log_interaction(user, "out", "Got it — I'll remind you.", "ack", doc_id)
+        await log_interaction(user, "system", "memory_created", None, doc_id)
+        return twiml_response("Got it — I'll remind you.")
+    elif intent == "query_memory":
+        hits = await search_memory(user, text, top_k=3)
+        items = hits.get("results", [])
+        if not items:
+            await log_interaction(user, "out", "I don't have that saved.", "reply_no_memory")
+            return twiml_response("I don't have that saved. Want me to remember it?")
+        top = items[0]
+        content = top.get("content", "")
+        reply = f"You told me: {content}"
+        await log_interaction(user, "out", reply, "reply_memory", top.get("id"))
+        return twiml_response(reply)
+    elif intent == "forget":
+        result = await delete_user_memories(user)
+        await log_interaction(user, "out", "All your memories have been deleted.", "forget")
+        return twiml_response("All your memories have been deleted.")
+    else:
+        await log_interaction(user, "out", "Sorry, I didn't get that. I can save reminders or answer when you ask 'When is my X?'", "clarify")
+        return twiml_response("Sorry, I didn't get that. I can save reminders or answer when you ask 'When is my X?'")
